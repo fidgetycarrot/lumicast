@@ -2,7 +2,6 @@
 
 **v0.25.3:** translating in the panel also reads the text of the card picked under Story, so a known character is recognised even when no chat with that card is open.
 
-**v0.25.2**
 **v0.25.2 recognises Paige's known characters from the whole story, not just their own look.** The series has to show up in the story's text; for Paige's batch that was only the card's name and the person's own look, so Stark (whose look never says "Frieren") was missed on a card called "Spoils of the Northern Road". Now the card's own text and the whole cast's looks count too.
 
 **v0.25.1 recognises known characters whose tag is just their name.** Fern's tag carries its series in brackets, `fern (sousou no frieren)`, so she was found; Frieren's tag is plain `frieren`, and Danbooru has no link from it to the series, so she was rebuilt from her description instead. LumiCast now asks Danbooru which series tags appear with the character most, and takes the one the story mentions.
