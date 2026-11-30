@@ -7,7 +7,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 const scope = new AsyncLocalStorage<string[]>();
 
 /** Paige shares looks, reads paige.start, and LumiCast puts each finished sheet into Lumi Studio. */
-function host(options: { connection?: string; studio?: boolean; rateLimits?: number } = {}) {
+function host(options: { connection?: string; studio?: boolean; rateLimits?: number; booru?: (url: URL) => unknown } = {}) {
   let limits = options.rateLimits ?? 0;
   const synced = new Map<string, unknown>(); const handlers = new Map<string, (ctx: { requesterExtensionId: string }) => unknown>();
   const added: unknown[] = []; const generations: { userId?: string }[] = []; const stages: string[] = [];
@@ -20,7 +20,7 @@ function host(options: { connection?: string; studio?: boolean; rateLimits?: num
     sendToFrontend: () => {},
     userStorage: { getJson: async (path: string, o: { fallback: unknown; userId?: string }) => storage.get(`${o.userId}:${path}`) ?? o.fallback, setJson: async () => {} },
     connections: { get: async (id: string) => id === 'c1' ? { id, name: 'Fast', provider: 'openrouter', model: 'test/generative' } : null, list: async () => [] },
-    cors: async (url: string) => { const q = new URL(url).searchParams; const list = q.get('search[name_comma]')?.split(','); return { status: 200, body: JSON.stringify(url.includes('/tags.json') ? (list ?? [q.get('search[name]') ?? 'red_hair']).map(name => ({ name, category: 0, post_count: 100 })) : []) }; },
+    cors: async (url: string) => { const own = options.booru?.(new URL(url)); if (own !== undefined) return { status: 200, body: JSON.stringify(own) }; const q = new URL(url).searchParams; const list = q.get('search[name_comma]')?.split(','); return { status: 200, body: JSON.stringify(url.includes('/tags.json') ? (list ?? [q.get('search[name]') ?? 'red_hair']).map(name => ({ name, category: 0, post_count: 100 })) : []) }; },
     generate: { raw: async (input: { messages: { content: string }[]; userId?: string }) => {
       if (scope.getStore()) throw new Error('Permission denied: generation (borrowed permissions)');
       if (limits > 0) { limits--; throw Object.assign(new Error('Too many requests'), { status: 429 }); }
@@ -118,5 +118,24 @@ test('each look carries its story to Lumi Studio, so it is filed under the card'
   const sheets = h.added as { name: string; story?: unknown }[];
   // Snake case is read too, an unknown role is left off, and a look with no story sends none.
   expect(sheets.map(s => [s.name, s.story])).toEqual([['Jory Kett', { cardId: 'card9', cardName: 'Port Hesk', role: 'lead' }], ['Ivy', { cardName: 'Port Hesk' }], ['Odo', undefined]]);
+  h.stop();
+});
+
+test('a known character is recognised from the rest of the cast when their own look never names the series', async () => {
+  const h = host({ booru: u => {
+    const q = u.searchParams;
+    if (u.pathname === '/tags.json' && q.get('search[category]') === '4') return q.get('search[name_matches]') === 'stark*' ? [{ name: 'stark_(sousou_no_frieren)', category: 4, post_count: 5000 }] : [];
+    if (u.pathname === '/tags.json' && q.get('search[name]') === 'sousou_no_frieren') return [{ name: 'sousou_no_frieren', category: 3, post_count: 9000 }];
+    if (u.pathname === '/tag_implications.json') return [];
+    return undefined;
+  } });
+  h.share([
+    { name: 'Stark', kind: 'character', description: 'Stark — appearance:\nRed hair.', story: { cardName: 'Spoils of the Northern Road' } },
+    { name: 'Fern', kind: 'character', description: 'Fern — appearance:\nRed hair. Frieren taught her magic.', story: { cardName: 'Spoils of the Northern Road' } },
+  ]);
+  await h.handlers.get('paige.start')!({ requesterExtensionId: 'paige' });
+  await h.finished();
+  const stark = (h.added as { name: string; sheet: { always: string } }[]).find(s => s.name === 'Stark')!;
+  expect(stark.sheet.always.startsWith('stark (sousou no frieren), sousou no frieren')).toBe(true);
   h.stop();
 });

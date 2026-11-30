@@ -333,3 +333,9 @@ Translations became slow once Gelbooru credentials started working: every tag al
 - Fix: when neither a qualifier nor an implication gives the series, Danbooru's related tags (copyright category) are read in either answer shape, and the first one the story mentions and that is a copyright tag is used. The request helper now accepts that object answer, which it rejected before.
 - Tested (unit, fake Danbooru): himmel with no implication gets sousou_no_frieren from related tags when the story mentions Frieren, and nothing when it does not; both answer shapes are read.
 - Not tested live: the related_tag endpoint's exact parameters; both the plain and search[] forms are sent.
+
+## v0.25.2: story text for Paige's batch
+
+- Cause (from Eric's data): the card "Spoils of the Northern Road" mentions Frieren 13 times, but the batch's story text was only that name and each person's look; Stark, whose Danbooru tag carries the series in brackets, was not matched while Fern (whose look mentions Frieren) was.
+- Fix: the batch's story text adds the card's name, scenario and description (read by the card id Paige sends, when the card exists) and every look in the batch.
+- Tested (fake host): Stark's look without "Frieren" is matched through Fern's look in the same batch.

@@ -1956,7 +1956,7 @@ function setupBackend(api, options = {}) {
     await s.load;
   };
   const dictionaryFor = (s) => s.dictionary ??= new BooruDictionary(async (url) => {
-    const response = record(await api.cors(url, { method: "GET", headers: { Accept: "application/json", "User-Agent": "LumiCast/0.25.1 (tag metadata client)" } }));
+    const response = record(await api.cors(url, { method: "GET", headers: { Accept: "application/json", "User-Agent": "LumiCast/0.25.2 (tag metadata client)" } }));
     if (typeof response.status !== "number" || typeof response.body !== "string")
       throw new Error("Invalid proxy response.");
     return { status: response.status, body: response.body };
@@ -2304,7 +2304,7 @@ function setupBackend(api, options = {}) {
         const entered = gelCredentials(text(v.gelUser ?? "", "Gelbooru user", 300), v.gelKey ? text(v.gelKey, "Gelbooru key", 300) : "");
         const credentials = { user: entered.user || settings.gelUser, key: entered.key || settings.gelKey };
         const outcome = await testGelbooru(async (url) => {
-          const response = record(await api.cors(url, { method: "GET", headers: { Accept: "application/json", "User-Agent": "LumiCast/0.25.1 (tag metadata client)" } }));
+          const response = record(await api.cors(url, { method: "GET", headers: { Accept: "application/json", "User-Agent": "LumiCast/0.25.2 (tag metadata client)" } }));
           return { status: Number(response.status), body: typeof response.body === "string" ? response.body : "" };
         }, credentials);
         const unsaved = credentials.user !== settings.gelUser || credentials.key !== settings.gelKey;
@@ -2661,6 +2661,25 @@ ${card.description ?? ""}`.slice(0, 3000));
     const controller = new AbortController;
     s.jobs.set("paige", controller);
     paigeStatus(status);
+    const castText = looks.map((l) => l.description).join(`
+`).slice(0, 8000);
+    const cardText = new Map;
+    const storyText = async (look) => {
+      const id = look.story?.cardId;
+      if (id && !cardText.has(id)) {
+        let found = "";
+        try {
+          const card = api.permissions.has("characters") ? await api.characters.get(id, userId) : null;
+          if (card)
+            found = `${card.name}
+${card.scenario ?? ""}
+${card.description ?? ""}`.slice(0, 4000);
+        } catch {}
+        cardText.set(id, found);
+      }
+      return [look.card ?? "", look.story?.cardName ?? "", id ? cardText.get(id) ?? "" : "", castText].filter(Boolean).join(`
+`);
+    };
     try {
       for (const look of looks) {
         if (closed || controller.signal.aborted)
@@ -2686,8 +2705,7 @@ ${card.description ?? ""}`.slice(0, 3000));
                   status.stage = stage;
                   paigeStatus(status);
                 },
-                context: [look.card ?? "", look.story?.cardName ?? ""].filter(Boolean).join(`
-`),
+                context: await storyText(look),
                 names: [look.name, ...look.aliases]
               });
             } catch (error) {

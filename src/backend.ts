@@ -35,7 +35,7 @@ export function setupBackend(api: SpindleAPI, options: { waitScale?: number } = 
     await s.load;
   };
   const dictionaryFor=(s:UserState)=>s.dictionary ??= new BooruDictionary(async url=> {
-    const response=record(await api.cors(url,{method:'GET',headers:{Accept:'application/json','User-Agent':'LumiCast/0.25.1 (tag metadata client)'}}));
+    const response=record(await api.cors(url,{method:'GET',headers:{Accept:'application/json','User-Agent':'LumiCast/0.25.2 (tag metadata client)'}}));
     if(typeof response.status!=='number'||typeof response.body!=='string')throw new Error('Invalid proxy response.');
     return {status:response.status,body:response.body};
   },{user:s.settings!.gelUser,key:s.settings!.gelKey});
@@ -289,7 +289,7 @@ export function setupBackend(api: SpindleAPI, options: { waitScale?: number } = 
         const entered=gelCredentials(text(v.gelUser ?? '','Gelbooru user',300),v.gelKey ? text(v.gelKey,'Gelbooru key',300) : '');
         const credentials={user:entered.user||settings.gelUser,key:entered.key||settings.gelKey};
         const outcome=await testGelbooru(async url=> {
-          const response=record(await api.cors(url,{method:'GET',headers:{Accept:'application/json','User-Agent':'LumiCast/0.25.1 (tag metadata client)'}}));
+          const response=record(await api.cors(url,{method:'GET',headers:{Accept:'application/json','User-Agent':'LumiCast/0.25.2 (tag metadata client)'}}));
           return {status:Number(response.status),body:typeof response.body==='string'?response.body:''};
         },credentials);
         const unsaved=credentials.user!==settings.gelUser||credentials.key!==settings.gelKey;
@@ -554,6 +554,19 @@ export function setupBackend(api: SpindleAPI, options: { waitScale?: number } = 
     try {connection=await pickConnectionFor(settings.connectionId,userId);} catch (error) {return fail(error instanceof Error?error.message:'LumiCast\'s connection is unavailable.');}
     const controller=new AbortController();s.jobs.set('paige',controller);
     paigeStatus(status);
+    // The story's text for recognising known characters: the whole cast's looks (Fern's may name Frieren when
+    // Stark's does not) and, when the card exists already, its own text. Its name alone often isn't enough.
+    const castText=looks.map(l=>l.description).join('\n').slice(0,8000);
+    const cardText=new Map<string,string>();
+    const storyText=async(look:PaigeLook)=>{
+      const id=look.story?.cardId;
+      if (id&&!cardText.has(id)) {
+        let found='';
+        try {const card=api.permissions.has('characters' as never)?await api.characters.get(id,userId):null;if(card)found=`${card.name}\n${card.scenario ?? ''}\n${card.description ?? ''}`.slice(0,4000);} catch {/* card not made yet */}
+        cardText.set(id,found);
+      }
+      return [look.card ?? '',look.story?.cardName ?? '',id?cardText.get(id) ?? '':'',castText].filter(Boolean).join('\n');
+    };
     try {
       for (const look of looks) {
         if (closed||controller.signal.aborted) break;
@@ -570,7 +583,7 @@ export function setupBackend(api: SpindleAPI, options: { waitScale?: number } = 
               const translator=new Translator(callerFor(connection,()=>++calls===1?'trait extraction':'tag review and caption',settings,userId),dictionaryFor(s));
               result=await translator.translate(look.description,one.signal,`${connection.provider} / ${connection.model}`,{scope:'outfit',notes:settings.notes,progress:stage=>{status.stage=stage;paigeStatus(status);},
                 // Paige's card name and story are the story's text: a known character is recognised by them.
-                context:[look.card ?? '',look.story?.cardName ?? ''].filter(Boolean).join('\n'),names:[look.name,...look.aliases]});
+                context:await storyText(look),names:[look.name,...look.aliases]});
             } catch (error) {
               const wait=[20,60][attempt];
               if (!(error instanceof ModelRequestError&&/RATE_LIMIT/.test(error.message))||wait===undefined||one.signal.aborted) throw error;
