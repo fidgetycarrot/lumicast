@@ -139,6 +139,22 @@ async function testGelbooru(http, credentials) {
     return { ok: true, message: `Gelbooru accepted these credentials and returned blue_eyes (${Number(hit.count ?? hit.post_count) || 0} posts).` };
   return { ok: false, message: `Gelbooru answered HTTP 200 with JSON, but without the tag that was asked for (top-level fields: ${Object.keys(record(value)).slice(0, 6).join(", ") || "none"}). LumiCast may not understand its current reply format.` };
 }
+function relatedNames(data) {
+  const r = record(data);
+  const out = [];
+  for (const v of Array.isArray(r.related_tags) ? r.related_tags : []) {
+    const t = record(record(v).tag);
+    const name = t.name ?? record(v).name;
+    if (typeof name === "string" && (t.category === undefined || Number(t.category) === 3))
+      out.push(name);
+  }
+  for (const v of Array.isArray(r.tags) ? r.tags : []) {
+    const name = Array.isArray(v) ? v[0] : record(v).name;
+    if (typeof name === "string")
+      out.push(name);
+  }
+  return [...new Set(out)].slice(0, 10);
+}
 
 class BooruDictionary {
   http;
@@ -198,7 +214,7 @@ class BooruDictionary {
       } catch {
         throw new Error("Invalid tag service response.");
       }
-      if (!Array.isArray(value) && !("tag" in record(value)) && !("@attributes" in record(value)))
+      if (!Array.isArray(value) && !["tag", "@attributes", "related_tags", "tags"].some((k) => (k in record(value))))
         throw new Error("Unexpected tag service response.");
       if (this.cache.size >= 512)
         this.cache.delete(this.cache.keys().next().value);
@@ -227,13 +243,29 @@ class BooruDictionary {
       for (const row of found.slice(0, 3)) {
         const tag = String(row.name);
         const qualifier = /_\((.+)\)$/.exec(tag)?.[1];
+        const tried = new Set;
+        const confirm = async (candidates) => {
+          for (const series of candidates.filter((v) => v && !tried.has(v) && shows(v))) {
+            tried.add(series);
+            const check = await this.dan("tags", { "search[name]": series }, signal) ?? [];
+            if ((Array.isArray(check) ? check : []).map(record).some((r) => r.name === series && Number(r.category) === 3))
+              return series;
+          }
+          return null;
+        };
         const implied = await this.dan("tag_implications", { "search[antecedent_name]": tag, "search[status]": "active" }, signal) ?? [];
-        const candidates = [...new Set([qualifier, ...(Array.isArray(implied) ? implied : []).map((v) => String(record(v).consequent_name ?? ""))].filter((v) => !!v))];
-        for (const series of candidates.filter(shows)) {
-          const check = await this.dan("tags", { "search[name]": series }, signal) ?? [];
-          if ((Array.isArray(check) ? check : []).map(record).some((r) => r.name === series && Number(r.category) === 3))
-            return { tag, series };
+        let series = await confirm([qualifier ?? "", ...(Array.isArray(implied) ? implied : []).map((v) => String(record(v).consequent_name ?? ""))]);
+        if (!series) {
+          let related = null;
+          try {
+            related = await this.dan("related_tag", { query: tag, category: "copyright", "search[query]": tag, "search[category]": "copyright", limit: "10" }, signal);
+          } catch {
+            signal.throwIfAborted();
+          }
+          series = await confirm(relatedNames(related));
         }
+        if (series)
+          return { tag, series };
       }
     }
     return null;
@@ -1924,7 +1956,7 @@ function setupBackend(api, options = {}) {
     await s.load;
   };
   const dictionaryFor = (s) => s.dictionary ??= new BooruDictionary(async (url) => {
-    const response = record(await api.cors(url, { method: "GET", headers: { Accept: "application/json", "User-Agent": "LumiCast/0.25.0 (tag metadata client)" } }));
+    const response = record(await api.cors(url, { method: "GET", headers: { Accept: "application/json", "User-Agent": "LumiCast/0.25.1 (tag metadata client)" } }));
     if (typeof response.status !== "number" || typeof response.body !== "string")
       throw new Error("Invalid proxy response.");
     return { status: response.status, body: response.body };
@@ -2272,7 +2304,7 @@ function setupBackend(api, options = {}) {
         const entered = gelCredentials(text(v.gelUser ?? "", "Gelbooru user", 300), v.gelKey ? text(v.gelKey, "Gelbooru key", 300) : "");
         const credentials = { user: entered.user || settings.gelUser, key: entered.key || settings.gelKey };
         const outcome = await testGelbooru(async (url) => {
-          const response = record(await api.cors(url, { method: "GET", headers: { Accept: "application/json", "User-Agent": "LumiCast/0.25.0 (tag metadata client)" } }));
+          const response = record(await api.cors(url, { method: "GET", headers: { Accept: "application/json", "User-Agent": "LumiCast/0.25.1 (tag metadata client)" } }));
           return { status: Number(response.status), body: typeof response.body === "string" ? response.body : "" };
         }, credentials);
         const unsaved = credentials.user !== settings.gelUser || credentials.key !== settings.gelKey;

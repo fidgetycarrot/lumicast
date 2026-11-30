@@ -326,3 +326,10 @@ Translations became slow once Gelbooru credentials started working: every tag al
 - Tested (unit, fake Danbooru): frieren found by name with its series from an active implication; fern_(sousou_no_frieren) found with its series from the qualifier; an original Fern in another story is not matched; names under three letters are not looked up; the series must be a copyright tag.
 - Tested (unit): a known character gets the name and series tags first in Always, an empty appearance apart from notes tags, no face picks and no gaps; without story text nothing is looked up.
 - Not tested live: Danbooru is not reachable from the build machine, so the tag search with name_matches and category, and tag_implications, are written to Danbooru's documented API but unchecked against real answers.
+
+## v0.25.1: plain character tags
+
+- Cause (from Eric's Lumi Studio data): Fern from the same Paige batch came through as `fern (sousou no frieren), sousou no frieren`, so the name search, story check and copyright check work live; Frieren did not. The only step unique to a plain tag is the implication lookup, and Danbooru does not usually imply a series from a character tag.
+- Fix: when neither a qualifier nor an implication gives the series, Danbooru's related tags (copyright category) are read in either answer shape, and the first one the story mentions and that is a copyright tag is used. The request helper now accepts that object answer, which it rejected before.
+- Tested (unit, fake Danbooru): himmel with no implication gets sousou_no_frieren from related tags when the story mentions Frieren, and nothing when it does not; both answer shapes are read.
+- Not tested live: the related_tag endpoint's exact parameters; both the plain and search[] forms are sent.

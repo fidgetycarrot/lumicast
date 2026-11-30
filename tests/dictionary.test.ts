@@ -154,12 +154,14 @@ test('a known character is found by name and accepted only when the series shows
   const tags:Record<string,{name:string;category:number;post_count:number}[]>={
     'frieren*':[{name:'frieren',category:4,post_count:20000},{name:'frieren_(cosplay)',category:4,post_count:30}],
     'fern*':[{name:'fern_(sousou_no_frieren)',category:4,post_count:9000},{name:'fern_(pokemon)',category:4,post_count:40}],
+    'himmel*':[{name:'himmel',category:4,post_count:3000}],
   };
   const d=new BooruDictionary(async url=> {
     const u=new URL(url);let value:unknown=[];
     if(u.pathname==='/tags.json'&&u.searchParams.get('search[category]')==='4')value=tags[u.searchParams.get('search[name_matches]')!] ?? [];
     if(u.pathname==='/tags.json'&&u.searchParams.get('search[name]')==='sousou_no_frieren')value=[{name:'sousou_no_frieren',category:3,post_count:30000}];
     if(u.pathname==='/tag_implications.json'&&u.searchParams.get('search[antecedent_name]')==='frieren')value=[{antecedent_name:'frieren',consequent_name:'sousou_no_frieren',status:'active'}];
+    if(u.pathname==='/related_tag.json'&&u.searchParams.get('query')==='himmel')value={query:'himmel',related_tags:[{tag:{name:'genshin_impact',category:3}},{tag:{name:'sousou_no_frieren',category:3}}]};
     return {status:200,body:JSON.stringify(value)};
   },undefined,0);
   // The series comes from Danbooru's implication for an unqualified tag, or from the tag's own qualifier.
@@ -168,4 +170,13 @@ test('a known character is found by name and accepted only when the series shows
   // An original Fern in another story is never swapped for the anime one.
   expect(await d.known(['Fern'],'Port Hesk, a harbour town.',signal())).toBeNull();
   expect(await d.known(['Ma'],'Frieren',signal())).toBeNull();
+  // A plain tag with no implication: the related copyright tags give the series; one the story never names is skipped.
+  expect(await d.known(['Himmel'],'Himmel — appearance: blue hair. He travelled with Frieren.',signal())).toEqual({tag:'himmel',series:'sousou_no_frieren'});
+  expect(await d.known(['Himmel'],'Himmel — appearance: blue hair.',signal())).toBeNull();
+});
+test('related tags are read in both shapes Danbooru has used',async()=> {
+  const {relatedNames}=await import('../src/dictionary');
+  expect(relatedNames({related_tags:[{tag:{name:'sousou_no_frieren',category:3}},{tag:{name:'elf',category:0}}]})).toEqual(['sousou_no_frieren']);
+  expect(relatedNames({query:'x',category:'copyright',tags:[['sousou_no_frieren',900],['original',5]]})).toEqual(['sousou_no_frieren','original']);
+  expect(relatedNames(null)).toEqual([]);
 });

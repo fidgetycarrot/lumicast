@@ -35,6 +35,16 @@ export async function testGelbooru(http: HttpGet, credentials: {user: string; ke
 }
 
 /** Only fixed public metadata endpoints, never post/image searches or user-supplied URLs. */
+/**
+ * Tag names from Danbooru's related-tags answer, in either shape it has used: {related_tags:[{tag:{name}}]} or
+ * {tags:[[name, count]]}. Each is still checked to be a copyright tag before use.
+ */
+export function relatedNames(data: unknown): string[] {
+  const r = record(data); const out: string[] = [];
+  for (const v of Array.isArray(r.related_tags) ? r.related_tags : []) { const t = record(record(v).tag); const name = t.name ?? record(v).name; if (typeof name === 'string' && (t.category === undefined || Number(t.category) === 3)) out.push(name); }
+  for (const v of Array.isArray(r.tags) ? r.tags : []) { const name = Array.isArray(v) ? v[0] : record(v).name; if (typeof name === 'string') out.push(name); }
+  return [...new Set(out)].slice(0, 10);
+}
 export class BooruDictionary implements TagDictionary {
   private cache = new Map<string, Cached>();
   // One queue and one pause per site, so Danbooru and Gelbooru lookups run side by side while each site is still asked politely.
@@ -78,7 +88,7 @@ export class BooruDictionary implements TagDictionary {
       if (response.body.length > 500_000) throw new Error('Oversized tag response.');
       let value: unknown;
       try { value = JSON.parse(response.body); } catch { throw new Error('Invalid tag service response.'); }
-      if (!Array.isArray(value) && !('tag' in record(value)) && !('@attributes' in record(value))) throw new Error('Unexpected tag service response.');
+      if (!Array.isArray(value) && !['tag','@attributes','related_tags','tags'].some(k => k in record(value))) throw new Error('Unexpected tag service response.');
       // Public metadata only, capped memory; failures never poison the cache.
       if (this.cache.size >= 512) this.cache.delete(this.cache.keys().next().value!);
       const empty = Array.isArray(value) && value.length === 0;
@@ -111,12 +121,25 @@ export class BooruDictionary implements TagDictionary {
       for (const row of found.slice(0, 3)) {
         const tag = String(row.name);
         const qualifier = /_\((.+)\)$/.exec(tag)?.[1];
+        const tried = new Set<string>();
+        const confirm = async (candidates: string[]) => {
+          for (const series of candidates.filter(v => v && !tried.has(v) && shows(v))) {
+            tried.add(series);
+            const check = (await this.dan('tags', {'search[name]':series}, signal) as unknown[] ?? []);
+            if ((Array.isArray(check) ? check : []).map(record).some(r => r.name === series && Number(r.category) === 3)) return series;
+          }
+          return null;
+        };
+        // The series from the tag's own qualifier (fern_(sousou_no_frieren)), then from an implication.
         const implied = (await this.dan('tag_implications', {'search[antecedent_name]':tag, 'search[status]':'active'}, signal) as unknown[] ?? []);
-        const candidates = [...new Set([qualifier, ...(Array.isArray(implied) ? implied : []).map(v => String(record(v).consequent_name ?? ''))].filter((v): v is string => !!v))];
-        for (const series of candidates.filter(shows)) {
-          const check = (await this.dan('tags', {'search[name]':series}, signal) as unknown[] ?? []);
-          if ((Array.isArray(check) ? check : []).map(record).some(r => r.name === series && Number(r.category) === 3)) return {tag, series};
+        let series = await confirm([qualifier ?? '', ...(Array.isArray(implied) ? implied : []).map(v => String(record(v).consequent_name ?? ''))]);
+        // Most plain character tags (frieren) have neither, so ask which copyright tags appear with it most.
+        if (!series) {
+          let related: unknown = null;
+          try { related = await this.dan('related_tag', {query:tag, category:'copyright', 'search[query]':tag, 'search[category]':'copyright', limit:'10'}, signal); } catch { signal.throwIfAborted(); }
+          series = await confirm(relatedNames(related));
         }
+        if (series) return {tag, series};
       }
     }
     return null;

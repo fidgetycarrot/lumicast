@@ -1,4 +1,6 @@
-# LumiCast 0.25.0
+# LumiCast 0.25.1
+
+**v0.25.1 recognises known characters whose tag is just their name.** Fern's tag carries its series in brackets, `fern (sousou no frieren)`, so she was found; Frieren's tag is plain `frieren`, and Danbooru has no link from it to the series, so she was rebuilt from her description instead. LumiCast now asks Danbooru which series tags appear with the character most, and takes the one the story mentions.
 
 **v0.25.0 uses the names NovelAI already knows.** When a character is a known one (Frieren, Fern, Stark…), LumiCast finds their Danbooru character tag and series tag and puts both in **Always**, so NovelAI draws them from what it knows instead of from a rebuilt description. Their face, hair and body are left to the name (only your notes' tags stay beside it), no face is picked for them, and a notice says so. A match only counts when the series shows up in the story's own text: the open chat's card, the card picked under Story, or the card Paige is making. So an original character who shares a name is never swapped for the anime one. Works the same in Paige's batch. Needs Danbooru; on Gelbooru alone nothing changes.
 
