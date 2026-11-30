@@ -328,13 +328,14 @@ export class Translator {
     const stated = text(options.stated ?? '', 'known facts (maximum 300 characters)', 300);
     const notes = text(options.notes ?? '', 'notes (maximum 2,000 characters)', 2000);
     // A character the image model knows by name (frieren) is drawn from that name: no face is picked for them, and
-    // the sheet leans on the name and series tags instead of rebuilding the look. Only checked when the story's text
-    // is given, because the series has to show up in it.
+    // the sheet leans on the name and series tags instead of rebuilding the look. The series has to show up in the
+    // story's text, which always includes the description itself, so an original Fern is never taken for the anime one.
     let known: KnownCharacter | null = null;
-    if (options.context?.trim() && this.dictionary.known) {
+    let knownFailed = false;
+    if (this.dictionary.known) {
       options.progress?.('Checking whether the image model knows this character by name…');
-      try { known = await this.dictionary.known([nameFrom(source), ...(options.names ?? [])].filter(Boolean), `${options.context}\n${source}`, signal); }
-      catch { signal.throwIfAborted(); }
+      try { known = await this.dictionary.known([nameFrom(source), ...(options.names ?? [])].filter(Boolean), `${options.context ?? ''}\n${source}`, signal); }
+      catch { signal.throwIfAborted(); knownFailed = true; }
     }
     // Faces are picked once: a description that already carries LumiCast's picks is not given new ones.
     const pick = options.pick === true && !known && !/\badded by lumicast:/i.test(source);
@@ -561,6 +562,7 @@ export class Translator {
       const what = optional(() => text(v.what, 'trait', 60), ''); const note = optional(() => text(v.why, 'reason', 200), '');
       if (trait && what && note && !gaps.some(g => g.what === what)) gaps.push({kind:'vague', what, note});
     }
+    if (knownFailed) for (const v of Object.values(views)) v.notices.unshift('LumiCast could not check whether NovelAI knows this character by name: Danbooru did not answer. Translate again in a minute to check.');
     if (known) for (const v of Object.values(views)) v.notices.unshift(`NovelAI knows this character as ${known.tag.replace(/_/g, ' ')} from ${known.series.replace(/_/g, ' ')}, so the name and series tags are in Always and the face, hair and body are left to them. If this is someone else who shares the name, delete those two tags and translate again without the story open.`);
     return { ...views[scope], issues, model, views, sheet, gaps:known ? [] : gaps, timing:{model:modelMs, lookups:lookupMs, total:Date.now() - started}, added, ...(known ? {known} : {}) };
   }

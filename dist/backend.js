@@ -1034,13 +1034,15 @@ class Translator {
     const stated = text(options.stated ?? "", "known facts (maximum 300 characters)", 300);
     const notes = text(options.notes ?? "", "notes (maximum 2,000 characters)", 2000);
     let known = null;
-    if (options.context?.trim() && this.dictionary.known) {
+    let knownFailed = false;
+    if (this.dictionary.known) {
       options.progress?.("Checking whether the image model knows this character by name\u2026");
       try {
-        known = await this.dictionary.known([nameFrom(source), ...options.names ?? []].filter(Boolean), `${options.context}
+        known = await this.dictionary.known([nameFrom(source), ...options.names ?? []].filter(Boolean), `${options.context ?? ""}
 ${source}`, signal);
       } catch {
         signal.throwIfAborted();
+        knownFailed = true;
       }
     }
     const pick = options.pick === true && !known && !/\badded by lumicast:/i.test(source);
@@ -1311,6 +1313,9 @@ ${source}`, signal);
       if (trait && what && note && !gaps.some((g) => g.what === what))
         gaps.push({ kind: "vague", what, note });
     }
+    if (knownFailed)
+      for (const v of Object.values(views))
+        v.notices.unshift("LumiCast could not check whether NovelAI knows this character by name: Danbooru did not answer. Translate again in a minute to check.");
     if (known)
       for (const v of Object.values(views))
         v.notices.unshift(`NovelAI knows this character as ${known.tag.replace(/_/g, " ")} from ${known.series.replace(/_/g, " ")}, so the name and series tags are in Always and the face, hair and body are left to them. If this is someone else who shares the name, delete those two tags and translate again without the story open.`);
@@ -1956,7 +1961,7 @@ function setupBackend(api, options = {}) {
     await s.load;
   };
   const dictionaryFor = (s) => s.dictionary ??= new BooruDictionary(async (url) => {
-    const response = record(await api.cors(url, { method: "GET", headers: { Accept: "application/json", "User-Agent": "LumiCast/0.25.3 (tag metadata client)" } }));
+    const response = record(await api.cors(url, { method: "GET", headers: { Accept: "application/json", "User-Agent": "LumiCast/0.25.4 (tag metadata client)" } }));
     if (typeof response.status !== "number" || typeof response.body !== "string")
       throw new Error("Invalid proxy response.");
     return { status: response.status, body: response.body };
@@ -2304,7 +2309,7 @@ function setupBackend(api, options = {}) {
         const entered = gelCredentials(text(v.gelUser ?? "", "Gelbooru user", 300), v.gelKey ? text(v.gelKey, "Gelbooru key", 300) : "");
         const credentials = { user: entered.user || settings.gelUser, key: entered.key || settings.gelKey };
         const outcome = await testGelbooru(async (url) => {
-          const response = record(await api.cors(url, { method: "GET", headers: { Accept: "application/json", "User-Agent": "LumiCast/0.25.3 (tag metadata client)" } }));
+          const response = record(await api.cors(url, { method: "GET", headers: { Accept: "application/json", "User-Agent": "LumiCast/0.25.4 (tag metadata client)" } }));
           return { status: Number(response.status), body: typeof response.body === "string" ? response.body : "" };
         }, credentials);
         const unsaved = credentials.user !== settings.gelUser || credentials.key !== settings.gelKey;

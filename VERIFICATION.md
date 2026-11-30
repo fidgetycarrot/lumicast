@@ -343,3 +343,9 @@ Translations became slow once Gelbooru credentials started working: every tag al
 ## v0.25.3: the picked Story card's text
 
 - The panel sends the picked card's id; the backend adds that card's name, scenario and description to the story text. Typechecked and covered by the existing panel tests; the card read is best effort.
+
+## v0.25.4: the name check always runs
+
+- Replayed Eric's real Danbooru answers (tags search for frieren*, related_tag for frieren) through BooruDictionary.known: it returns frieren / sousou_no_frieren. So the lookup works; on his Tweak run it most likely never ran, because the check needed story text from an open chat or a Story pick, and loading from Lumi Studio resets Story.
+- Fix: the description always counts as story text, so the check always runs; a failed check adds a notice.
+- Tested (unit): a known name is found from the description alone; an original name builds as usual; a thrown lookup gives the notice.

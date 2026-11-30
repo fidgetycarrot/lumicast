@@ -1,4 +1,7 @@
-# LumiCast 0.25.3
+# LumiCast 0.25.4
+
+**v0.25.4:** the known-character check always runs, with the description itself counting as the story's text, so it no longer needs a chat open or a Story picked. If Danbooru doesn't answer, a note says so instead of staying silent.
+
 
 **v0.25.3:** translating in the panel also reads the text of the card picked under Story, so a known character is recognised even when no chat with that card is open.
 

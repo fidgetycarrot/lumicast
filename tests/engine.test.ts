@@ -464,7 +464,12 @@ test('a known character leans on the name and series tags: no face picks, no reb
   expect(result.sheet.always.startsWith('frieren, sousou no frieren')).toBe(true);
   expect(result.sheet.appearance).toBe('');
   expect(result.notices[0]).toContain('NovelAI knows this character as frieren from sousou no frieren');
-  // Without the story's text nothing is looked up, and the sheet is built as usual.
-  const plain=await run('Frieren\nShe has white hair in twintails.',{traits:[hair]},{drop:[],captions:{}},{},{...dictionary,known});
-  expect(plain.result.known).toBeUndefined();expect(plain.result.sheet.appearance).toBe('white hair, twintails');
+  // The description alone counts as the story's text: no chat or Story pick is needed.
+  const alone=await run('Frieren\nShe has white hair in twintails.',{traits:[hair]},{drop:[],captions:{}},{},{...dictionary,known});
+  expect(alone.result.known).toEqual({tag:'frieren',series:'sousou_no_frieren'});
+  // An original character is built as usual, and a failed check says so instead of staying silent.
+  const other=await run('Mira\nShe has white hair in twintails.',{traits:[hair]},{drop:[],captions:{}},{},{...dictionary,known});
+  expect(other.result.known).toBeUndefined();expect(other.result.sheet.appearance).toBe('white hair, twintails');
+  const down=await run('Mira\nShe has white hair in twintails.',{traits:[hair]},{drop:[],captions:{}},{},{...dictionary,known:async()=>{throw new Error('503');}});
+  expect(down.result.notices[0]).toContain('Danbooru did not answer');
 });
