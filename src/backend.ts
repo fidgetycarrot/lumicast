@@ -35,7 +35,7 @@ export function setupBackend(api: SpindleAPI, options: { waitScale?: number } = 
     await s.load;
   };
   const dictionaryFor=(s:UserState)=>s.dictionary ??= new BooruDictionary(async url=> {
-    const response=record(await api.cors(url,{method:'GET',headers:{Accept:'application/json','User-Agent':'LumiCast/0.25.2 (tag metadata client)'}}));
+    const response=record(await api.cors(url,{method:'GET',headers:{Accept:'application/json','User-Agent':'LumiCast/0.25.3 (tag metadata client)'}}));
     if(typeof response.status!=='number'||typeof response.body!=='string')throw new Error('Invalid proxy response.');
     return {status:response.status,body:response.body};
   },{user:s.settings!.gelUser,key:s.settings!.gelKey});
@@ -289,7 +289,7 @@ export function setupBackend(api: SpindleAPI, options: { waitScale?: number } = 
         const entered=gelCredentials(text(v.gelUser ?? '','Gelbooru user',300),v.gelKey ? text(v.gelKey,'Gelbooru key',300) : '');
         const credentials={user:entered.user||settings.gelUser,key:entered.key||settings.gelKey};
         const outcome=await testGelbooru(async url=> {
-          const response=record(await api.cors(url,{method:'GET',headers:{Accept:'application/json','User-Agent':'LumiCast/0.25.2 (tag metadata client)'}}));
+          const response=record(await api.cors(url,{method:'GET',headers:{Accept:'application/json','User-Agent':'LumiCast/0.25.3 (tag metadata client)'}}));
           return {status:Number(response.status),body:typeof response.body==='string'?response.body:''};
         },credentials);
         const unsaved=credentials.user!==settings.gelUser||credentials.key!==settings.gelKey;
@@ -489,6 +489,11 @@ export function setupBackend(api: SpindleAPI, options: { waitScale?: number } = 
           const card=chat?.character_id&&api.permissions.has('characters' as never)?await api.characters.get(chat.character_id,userId):null;
           if (card) context.push(card.name,`${card.scenario ?? ''}\n${card.description ?? ''}`.slice(0,3000));
         } catch {/* no story open */}
+        // The card picked under Story, read in full: its name alone may never mention the series.
+        if (typeof input.storyCardId==='string'&&input.storyCardId) try {
+          const picked=api.permissions.has('characters' as never)?await api.characters.get(input.storyCardId.slice(0,100),userId):null;
+          if (picked) context.push(picked.name,`${picked.scenario ?? ''}\n${picked.description ?? ''}`.slice(0,3000));
+        } catch {/* card gone */}
         const result=await translator.translate(description,controller.signal,label,{scope,stated:text(input.stated ?? '','known facts',300),notes:settings.notes,progress,pick:input.pick===true,others,context:context.filter(Boolean).join('\n')});
         // result.notices is the selected view's own array, so add service notices once per distinct array.
         for(const list of new Set([result.notices,...Object.values(result.views).map(v=>v.notices)]))list.push(...[...dictionary().notices].filter(n=>!list.includes(n)));

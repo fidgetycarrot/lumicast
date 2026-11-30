@@ -521,7 +521,7 @@ ${text}`;
     const currentRevision = revision;
     const entry = pendingEntry;
     pendingEntry = null;
-    const next = await clocked("translate", { description: source.value, stated: stated.value, connectionId: connection.value, pick: true, context: storyPick.value ? storyPick.selectedOptions[0]?.textContent ?? "" : "" });
+    const next = await clocked("translate", { description: source.value, stated: stated.value, connectionId: connection.value, pick: true, context: storyPick.value ? storyPick.selectedOptions[0]?.textContent ?? "" : "", storyCardId: storyPick.value });
     if (revision !== currentRevision) {
       notify("The description changed during translation. Translate again to use the new wording.");
       return;
@@ -1415,7 +1415,7 @@ ${picked}`;
   tabBar.style.order = "2";
   working.style.order = "3";
   status.style.order = "4";
-  const footer = el("p", "LumiCast 0.25.2 · Draft stays in this tab until reload.");
+  const footer = el("p", "LumiCast 0.25.3 · Draft stays in this tab until reload.");
   footer.style.order = "99";
   app.append(intro, settings, status, studioNews, castCard, input, gapsCard, output, refine, sheetCard, introCard, groupCard, searchCard, tabBar, working, ...leads, footer);
   try {

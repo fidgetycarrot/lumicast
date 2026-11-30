@@ -339,3 +339,7 @@ Translations became slow once Gelbooru credentials started working: every tag al
 - Cause (from Eric's data): the card "Spoils of the Northern Road" mentions Frieren 13 times, but the batch's story text was only that name and each person's look; Stark, whose Danbooru tag carries the series in brackets, was not matched while Fern (whose look mentions Frieren) was.
 - Fix: the batch's story text adds the card's name, scenario and description (read by the card id Paige sends, when the card exists) and every look in the batch.
 - Tested (fake host): Stark's look without "Frieren" is matched through Fern's look in the same batch.
+
+## v0.25.3: the picked Story card's text
+
+- The panel sends the picked card's id; the backend adds that card's name, scenario and description to the story text. Typechecked and covered by the existing panel tests; the card read is best effort.

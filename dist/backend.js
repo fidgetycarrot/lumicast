@@ -1956,7 +1956,7 @@ function setupBackend(api, options = {}) {
     await s.load;
   };
   const dictionaryFor = (s) => s.dictionary ??= new BooruDictionary(async (url) => {
-    const response = record(await api.cors(url, { method: "GET", headers: { Accept: "application/json", "User-Agent": "LumiCast/0.25.2 (tag metadata client)" } }));
+    const response = record(await api.cors(url, { method: "GET", headers: { Accept: "application/json", "User-Agent": "LumiCast/0.25.3 (tag metadata client)" } }));
     if (typeof response.status !== "number" || typeof response.body !== "string")
       throw new Error("Invalid proxy response.");
     return { status: response.status, body: response.body };
@@ -2304,7 +2304,7 @@ function setupBackend(api, options = {}) {
         const entered = gelCredentials(text(v.gelUser ?? "", "Gelbooru user", 300), v.gelKey ? text(v.gelKey, "Gelbooru key", 300) : "");
         const credentials = { user: entered.user || settings.gelUser, key: entered.key || settings.gelKey };
         const outcome = await testGelbooru(async (url) => {
-          const response = record(await api.cors(url, { method: "GET", headers: { Accept: "application/json", "User-Agent": "LumiCast/0.25.2 (tag metadata client)" } }));
+          const response = record(await api.cors(url, { method: "GET", headers: { Accept: "application/json", "User-Agent": "LumiCast/0.25.3 (tag metadata client)" } }));
           return { status: Number(response.status), body: typeof response.body === "string" ? response.body : "" };
         }, credentials);
         const unsaved = credentials.user !== settings.gelUser || credentials.key !== settings.gelKey;
@@ -2573,6 +2573,13 @@ function setupBackend(api, options = {}) {
             context.push(card.name, `${card.scenario ?? ""}
 ${card.description ?? ""}`.slice(0, 3000));
         } catch {}
+        if (typeof input.storyCardId === "string" && input.storyCardId)
+          try {
+            const picked = api.permissions.has("characters") ? await api.characters.get(input.storyCardId.slice(0, 100), userId) : null;
+            if (picked)
+              context.push(picked.name, `${picked.scenario ?? ""}
+${picked.description ?? ""}`.slice(0, 3000));
+          } catch {}
         const result = await translator.translate(description, controller.signal, label, { scope, stated: text(input.stated ?? "", "known facts", 300), notes: settings.notes, progress, pick: input.pick === true, others, context: context.filter(Boolean).join(`
 `) });
         for (const list of new Set([result.notices, ...Object.values(result.views).map((v) => v.notices)]))
