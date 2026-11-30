@@ -212,6 +212,32 @@ class BooruDictionary {
   dan(path, query, signal) {
     return this.request(`${DAN}/${path}.json`, { limit: "20", ...query }, signal);
   }
+  async known(names, context, signal) {
+    const words = new Set(context.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").split(/[^a-z0-9]+/).filter(Boolean));
+    const STOP = new Set(["series", "the", "and", "game", "anime", "manga", "novel", "movie", "film", "world", "story", "tale", "tales", "book", "show", "season"]);
+    const shows = (series) => series.split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !STOP.has(w)).some((w) => words.has(w));
+    const tried = new Set;
+    for (const raw of names) {
+      const base = raw.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").trim().replace(/\s+/g, "_").replace(/[^a-z0-9_'.-]/g, "");
+      if (base.length < 3 || tried.has(base))
+        continue;
+      tried.add(base);
+      const rows = (await this.dan("tags", { "search[name_matches]": `${base}*`, "search[category]": "4", "search[order]": "count", limit: "20" }, signal) ?? []).map(record);
+      const found = (Array.isArray(rows) ? rows : []).filter((r) => Number(r.category) === 4 && r.is_deprecated !== true && Number(r.post_count) >= 50 && (r.name === base || String(r.name).startsWith(`${base}_(`))).sort((a, b) => Number(b.post_count) - Number(a.post_count));
+      for (const row of found.slice(0, 3)) {
+        const tag = String(row.name);
+        const qualifier = /_\((.+)\)$/.exec(tag)?.[1];
+        const implied = await this.dan("tag_implications", { "search[antecedent_name]": tag, "search[status]": "active" }, signal) ?? [];
+        const candidates = [...new Set([qualifier, ...(Array.isArray(implied) ? implied : []).map((v) => String(record(v).consequent_name ?? ""))].filter((v) => !!v))];
+        for (const series of candidates.filter(shows)) {
+          const check = await this.dan("tags", { "search[name]": series }, signal) ?? [];
+          if ((Array.isArray(check) ? check : []).map(record).some((r) => r.name === series && Number(r.category) === 3))
+            return { tag, series };
+        }
+      }
+    }
+    return null;
+  }
   gel(name, signal) {
     return this.request(GEL, { page: "dapi", s: "tag", q: "index", json: "1", limit: "20", name }, signal);
   }
@@ -975,7 +1001,17 @@ class Translator {
     signal.throwIfAborted();
     const stated = text(options.stated ?? "", "known facts (maximum 300 characters)", 300);
     const notes = text(options.notes ?? "", "notes (maximum 2,000 characters)", 2000);
-    const pick = options.pick === true && !/\badded by lumicast:/i.test(source);
+    let known = null;
+    if (options.context?.trim() && this.dictionary.known) {
+      options.progress?.("Checking whether the image model knows this character by name\u2026");
+      try {
+        known = await this.dictionary.known([nameFrom(source), ...options.names ?? []].filter(Boolean), `${options.context}
+${source}`, signal);
+      } catch {
+        signal.throwIfAborted();
+      }
+    }
+    const pick = options.pick === true && !known && !/\badded by lumicast:/i.test(source);
     const others = pick ? (options.others ?? []).slice(0, 6).map((o) => ({ name: String(o.name).slice(0, 80), description: String(o.description).slice(0, 400) })) : [];
     options.progress?.("Step 1 of 3: the model is reading the description\u2026");
     const raw = await timed(EXTRACT, JSON.stringify({ ...stated ? { stated } : {}, ...notes ? { notes } : {}, ...pick ? { pick: true, ...others.length ? { others } : {} } : {}, description: source }));
@@ -1195,14 +1231,14 @@ class Translator {
     const COUNT = /^(?:1girl|1boy|1other)$/;
     const written = (rows) => rows.map((t) => formatWeighted(t, true)).join(", ");
     const saved = views.outfit.tags;
-    const appearanceTags = written(saved.filter((t) => ["body", "hair", "face"].includes(groupOf(t) ?? "")));
+    const appearanceTags = written(saved.filter((t) => ["body", "hair", "face"].includes(groupOf(t) ?? "") && (!known || t.source === "Notes")));
     const outfitTags = written(saved.filter((t) => groupOf(t) === "outfit"));
     const anatomyTags = written(views.scene.tags.filter((t) => groupOf(t) === "anatomy"));
     const sheet = {
       countTag: saved.find((t) => COUNT.test(t.name))?.name ?? "",
       subject: optional(() => text(sheetIn.subject, "subject phrase", 60), "").replace(/[,;.\n]+/g, " ").replace(/\s+/g, " ").trim().toLowerCase(),
-      always: [written(saved.filter((t) => groupOf(t) === "subject" && !COUNT.test(t.name))), ...extras(["subject"], [], "")].filter(Boolean).join(", "),
-      appearance: [appearanceTags, ...extras(["body", "hair", "face"], sheetIn.character, appearanceTags, true)].filter(Boolean).join(", "),
+      always: [...known ? [known.tag, known.series].map((t) => t.replace(/_/g, " ")) : [], written(saved.filter((t) => groupOf(t) === "subject" && !COUNT.test(t.name))), ...extras(["subject"], [], "")].filter(Boolean).join(", "),
+      appearance: [appearanceTags, ...known ? [] : extras(["body", "hair", "face"], sheetIn.character, appearanceTags, true)].filter(Boolean).join(", "),
       outfit: [outfitTags, ...extras(["outfit"], sheetIn.outfit, outfitTags)].filter(Boolean).join(", "),
       anatomy: [anatomyTags, ...extras(["anatomy"], sheetIn.anatomy, anatomyTags)].filter(Boolean).join(", "),
       moss: "",
@@ -1243,7 +1279,10 @@ class Translator {
       if (trait && what && note && !gaps.some((g) => g.what === what))
         gaps.push({ kind: "vague", what, note });
     }
-    return { ...views[scope], issues, model, views, sheet, gaps, timing: { model: modelMs, lookups: lookupMs, total: Date.now() - started }, added };
+    if (known)
+      for (const v of Object.values(views))
+        v.notices.unshift(`NovelAI knows this character as ${known.tag.replace(/_/g, " ")} from ${known.series.replace(/_/g, " ")}, so the name and series tags are in Always and the face, hair and body are left to them. If this is someone else who shares the name, delete those two tags and translate again without the story open.`);
+    return { ...views[scope], issues, model, views, sheet, gaps: known ? [] : gaps, timing: { model: modelMs, lookups: lookupMs, total: Date.now() - started }, added, ...known ? { known } : {} };
   }
   async mossify(input, signal) {
     const sheet = record(input.sheet);
@@ -1885,7 +1924,7 @@ function setupBackend(api, options = {}) {
     await s.load;
   };
   const dictionaryFor = (s) => s.dictionary ??= new BooruDictionary(async (url) => {
-    const response = record(await api.cors(url, { method: "GET", headers: { Accept: "application/json", "User-Agent": "LumiCast/0.24.0 (tag metadata client)" } }));
+    const response = record(await api.cors(url, { method: "GET", headers: { Accept: "application/json", "User-Agent": "LumiCast/0.25.0 (tag metadata client)" } }));
     if (typeof response.status !== "number" || typeof response.body !== "string")
       throw new Error("Invalid proxy response.");
     return { status: response.status, body: response.body };
@@ -2233,7 +2272,7 @@ function setupBackend(api, options = {}) {
         const entered = gelCredentials(text(v.gelUser ?? "", "Gelbooru user", 300), v.gelKey ? text(v.gelKey, "Gelbooru key", 300) : "");
         const credentials = { user: entered.user || settings.gelUser, key: entered.key || settings.gelKey };
         const outcome = await testGelbooru(async (url) => {
-          const response = record(await api.cors(url, { method: "GET", headers: { Accept: "application/json", "User-Agent": "LumiCast/0.24.0 (tag metadata client)" } }));
+          const response = record(await api.cors(url, { method: "GET", headers: { Accept: "application/json", "User-Agent": "LumiCast/0.25.0 (tag metadata client)" } }));
           return { status: Number(response.status), body: typeof response.body === "string" ? response.body : "" };
         }, credentials);
         const unsaved = credentials.user !== settings.gelUser || credentials.key !== settings.gelKey;
@@ -2494,7 +2533,16 @@ function setupBackend(api, options = {}) {
             if (chat)
               others = (await castLore(chat)).filter((o) => !self.includes(fold(o.name))).slice(0, 6);
           } catch {}
-        const result = await translator.translate(description, controller.signal, label, { scope, stated: text(input.stated ?? "", "known facts", 300), notes: settings.notes, progress, pick: input.pick === true, others });
+        const context = [text(input.context ?? "", "story", 300)];
+        try {
+          const chat = api.permissions.has("chats") ? await api.chats.getActive(userId) : null;
+          const card = chat?.character_id && api.permissions.has("characters") ? await api.characters.get(chat.character_id, userId) : null;
+          if (card)
+            context.push(card.name, `${card.scenario ?? ""}
+${card.description ?? ""}`.slice(0, 3000));
+        } catch {}
+        const result = await translator.translate(description, controller.signal, label, { scope, stated: text(input.stated ?? "", "known facts", 300), notes: settings.notes, progress, pick: input.pick === true, others, context: context.filter(Boolean).join(`
+`) });
         for (const list of new Set([result.notices, ...Object.values(result.views).map((v) => v.notices)]))
           list.push(...[...dictionary().notices].filter((n) => !list.includes(n)));
         return result;
@@ -2544,7 +2592,8 @@ function setupBackend(api, options = {}) {
       aliases: (Array.isArray(c.aliases) ? c.aliases : []).filter((a) => typeof a === "string").map((a) => a.trim().slice(0, 60)).filter(Boolean).slice(0, 8),
       kind: c.kind === "persona" ? "persona" : "character",
       description: String(c.description).slice(0, 12000),
-      ...((s) => s ? { story: s } : {})(storyFrom(c.story) ?? storyFrom(shared.story))
+      ...((s) => s ? { story: s } : {})(storyFrom(c.story) ?? storyFrom(shared.story)),
+      ...typeof shared.card === "string" && shared.card.trim() ? { card: shared.card.trim().slice(0, 200) } : {}
     }));
     if (!looks.length)
       return { ok: false, message: "None of the looks Paige sent had a name and a description." };
@@ -2598,10 +2647,17 @@ function setupBackend(api, options = {}) {
             try {
               let calls = 0;
               const translator = new Translator(callerFor(connection, () => ++calls === 1 ? "trait extraction" : "tag review and caption", settings, userId), dictionaryFor(s));
-              result = await translator.translate(look.description, one.signal, `${connection.provider} / ${connection.model}`, { scope: "outfit", notes: settings.notes, progress: (stage) => {
-                status.stage = stage;
-                paigeStatus(status);
-              } });
+              result = await translator.translate(look.description, one.signal, `${connection.provider} / ${connection.model}`, {
+                scope: "outfit",
+                notes: settings.notes,
+                progress: (stage) => {
+                  status.stage = stage;
+                  paigeStatus(status);
+                },
+                context: [look.card ?? "", look.story?.cardName ?? ""].filter(Boolean).join(`
+`),
+                names: [look.name, ...look.aliases]
+              });
             } catch (error) {
               const wait = [20, 60][attempt];
               if (!(error instanceof ModelRequestError && /RATE_LIMIT/.test(error.message)) || wait === undefined || one.signal.aborted)

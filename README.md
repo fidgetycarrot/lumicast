@@ -1,4 +1,6 @@
-# LumiCast 0.24.0
+# LumiCast 0.25.0
+
+**v0.25.0 uses the names NovelAI already knows.** When a character is a known one (Frieren, Fern, Stark…), LumiCast finds their Danbooru character tag and series tag and puts both in **Always**, so NovelAI draws them from what it knows instead of from a rebuilt description. Their face, hair and body are left to the name (only your notes' tags stay beside it), no face is picked for them, and a notice says so. A match only counts when the series shows up in the story's own text: the open chat's card, the card picked under Story, or the card Paige is making. So an original character who shares a name is never swapped for the anime one. Works the same in Paige's batch. Needs Danbooru; on Gelbooru alone nothing changes.
 
 **v0.24.0 lets you say which story a character belongs to.** The Character sheet has a **Story** choice (your character cards, newest first) and a **Role** (main character, recurring, walk-on). When the character comes from a chat's [ooc] reply or its card, Story starts on that chat's card; otherwise it starts on Not set, which sends nothing and leaves Lumi Studio's own link alone. The story goes to Lumi Studio with the sheet, both on Update in Lumi Studio and for Fill from LumiCast, so Lumi Studio 1.46.0 files the face under that story and casts it on the story's first chat. Needs the characters permission to list your cards.
 

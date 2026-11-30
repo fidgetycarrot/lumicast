@@ -454,3 +454,17 @@ test('face-part-only tags go, body hair keeps one tag, vague phrases go',async()
   expect(result.sheet.appearance).toBe('green eyes, square jaw');
   expect(result.notices.join(' ')).toContain('Left out: eyelashes, lips.');
 });
+test('a known character leans on the name and series tags: no face picks, no rebuilt look, notes kept',async()=> {
+  const hair={id:'1',group:'hair',evidence:'white hair in twintails',tags:['white_hair','twintails'],detail:'x'};
+  const known=async(names:string[],context:string)=>names.includes('Frieren')&&/frieren/i.test(context)?{tag:'frieren',series:'sousou_no_frieren'}:null;
+  const {result,inputs}=await run('Frieren\nShe has white hair in twintails.',{traits:[hair],added:'She has blunt bangs.'},{drop:[],captions:{},sheet:{character:['pale green eyes']}},
+    {pick:true,context:'Frieren: Beyond Journey’s End'},{...dictionary,known});
+  expect(JSON.parse(inputs[0]).pick).toBeUndefined();expect(result.added).toBe('');
+  expect(result.known).toEqual({tag:'frieren',series:'sousou_no_frieren'});
+  expect(result.sheet.always.startsWith('frieren, sousou no frieren')).toBe(true);
+  expect(result.sheet.appearance).toBe('');
+  expect(result.notices[0]).toContain('NovelAI knows this character as frieren from sousou no frieren');
+  // Without the story's text nothing is looked up, and the sheet is built as usual.
+  const plain=await run('Frieren\nShe has white hair in twintails.',{traits:[hair]},{drop:[],captions:{}},{},{...dictionary,known});
+  expect(plain.result.known).toBeUndefined();expect(plain.result.sheet.appearance).toBe('white hair, twintails');
+});

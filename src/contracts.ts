@@ -10,7 +10,7 @@ export const inScope = (group: Group, scope: Scope): boolean => scope === 'scene
 export interface Trait { id: string; group: Group; evidence: string; tags: string[]; detail: string }
 export interface Extraction { traits: Trait[]; skipped: number; weights: Map<string, number> }
 /** stated: facts the user asserts about the character ("femboy, android"), true even if the description never says them. */
-export interface TranslateOptions { scope?: Scope; stated?: string; /** The user's standing prompting guidance, saved in settings. */ notes?: string; /** Called as each stage starts, with a plain sentence for the status line. */ progress?: (stage: string) => void; /** Let the model fill in a face the description leaves open. */ pick?: boolean; /** Other characters in the same story, so picked faces differ from theirs. */ others?: {name: string; description: string}[] }
+export interface TranslateOptions { scope?: Scope; stated?: string; /** The user's standing prompting guidance, saved in settings. */ notes?: string; /** Called as each stage starts, with a plain sentence for the status line. */ progress?: (stage: string) => void; /** Let the model fill in a face the description leaves open. */ pick?: boolean; /** Other characters in the same story, so picked faces differ from theirs. */ others?: {name: string; description: string}[]; /** The story's own text (card name, scenario), used to confirm a known character's series. */ context?: string; /** Other names for this character, tried as known-character tags too. */ names?: string[] }
 /** A prompt the user has generated from, and what they saw in the image. */
 export interface RefineInput { tags: string[]; caption: string; feedback: string; description?: string; stated?: string; notes?: string; /** Tags that define the character (the sheet's Always include). Removable only when the feedback names them. */ locked?: string[]; /** Earlier rounds for this character, oldest first. */ history?: RefineRound[] }
 /** One earlier round of Refine: what the user said, and which suggestions they took or turned down. */
@@ -52,7 +52,7 @@ export function nameFrom(description: string): string {
 /** Where a translation's time went, in milliseconds. */
 export interface Timing { model: number; lookups: number; total: number }
 /** added: face details the model picked because the description left them open, as plain sentences to add to the description. */
-export interface Translation extends View { issues: Issue[]; model: string; views: Record<Scope, View>; sheet: Sheet; gaps: Gap[]; timing: Timing; added: string }
+export interface Translation extends View { issues: Issue[]; model: string; views: Record<Scope, View>; sheet: Sheet; gaps: Gap[]; timing: Timing; added: string; /** Set when the image model knows this character by name. */ known?: KnownCharacter }
 /** quality: the user's own prefix (quality, score, year, safety tags) for the Anima prompt. Never verified or changed. */
 /** How hard the model thinks: light is a short think, off skips it, inherit uses the connection's own reasoning setting. */
 export type Thinking = 'light' | 'off' | 'inherit';
@@ -70,7 +70,11 @@ export interface TagDictionary {
   /** Many names at once, in input order; ok is false where a tag service failed. Optional; resolve() is used one by one without it. */
   resolveMany?(names: string[], signal: AbortSignal): Promise<{ok: boolean; resolved: VerifiedTag | null}[]>;
   search(query: string, signal: AbortSignal): Promise<VerifiedTag[]>;
+  /** A known character by name, confirmed by its series showing up in the story's own text. Optional. */
+  known?(names: string[], context: string, signal: AbortSignal): Promise<KnownCharacter | null>;
 }
+/** A character the image model knows by name: Danbooru's character tag and its series (copyright) tag. */
+export interface KnownCharacter { tag: string; series: string }
 /** Gelbooru's account page shows the two values as one string, "&api_key=…&user_id=…". Accept that pasted into either box. */
 export function gelCredentials(user: string, key: string): {user: string; key: string} {
   const both = `${user} ${key}`;

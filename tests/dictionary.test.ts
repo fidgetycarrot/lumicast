@@ -150,3 +150,22 @@ test('when Danbooru is down, batched lookups fail every name as one-by-one looku
   const out=await d.resolveMany(['blue_eyes','b_cup','red_hair'],signal());
   expect(out.map(r=>r.ok)).toEqual([false,true,false]);
 });
+test('a known character is found by name and accepted only when the series shows up in the story',async()=> {
+  const tags:Record<string,{name:string;category:number;post_count:number}[]>={
+    'frieren*':[{name:'frieren',category:4,post_count:20000},{name:'frieren_(cosplay)',category:4,post_count:30}],
+    'fern*':[{name:'fern_(sousou_no_frieren)',category:4,post_count:9000},{name:'fern_(pokemon)',category:4,post_count:40}],
+  };
+  const d=new BooruDictionary(async url=> {
+    const u=new URL(url);let value:unknown=[];
+    if(u.pathname==='/tags.json'&&u.searchParams.get('search[category]')==='4')value=tags[u.searchParams.get('search[name_matches]')!] ?? [];
+    if(u.pathname==='/tags.json'&&u.searchParams.get('search[name]')==='sousou_no_frieren')value=[{name:'sousou_no_frieren',category:3,post_count:30000}];
+    if(u.pathname==='/tag_implications.json'&&u.searchParams.get('search[antecedent_name]')==='frieren')value=[{antecedent_name:'frieren',consequent_name:'sousou_no_frieren',status:'active'}];
+    return {status:200,body:JSON.stringify(value)};
+  },undefined,0);
+  // The series comes from Danbooru's implication for an unqualified tag, or from the tag's own qualifier.
+  expect(await d.known(['Frieren'],'Frieren: Beyond Journey’s End — the elf mage travels north.',signal())).toEqual({tag:'frieren',series:'sousou_no_frieren'});
+  expect(await d.known(['Fern'],'A card set in the world of Frieren.',signal())).toEqual({tag:'fern_(sousou_no_frieren)',series:'sousou_no_frieren'});
+  // An original Fern in another story is never swapped for the anime one.
+  expect(await d.known(['Fern'],'Port Hesk, a harbour town.',signal())).toBeNull();
+  expect(await d.known(['Ma'],'Frieren',signal())).toBeNull();
+});

@@ -1,4 +1,4 @@
-import { assemble, BREAST_SIZE, cupSize, heightCm, formatWeighted, GROUPS, inScope, isCupSizeTag, parseWeighted, record, SCOPES, segmentOf, tagName, text, type Extraction, type Gap, type GenerateText, type Group, type MossRefineInput, type Proposal, type RefineInput, type Refinement, type Scope, type Sheet, type TagDictionary, type TagRow, type Trait, type TranslateOptions, type Translation, type View } from './contracts';
+import { nameFrom, type KnownCharacter, assemble, BREAST_SIZE, cupSize, heightCm, formatWeighted, GROUPS, inScope, isCupSizeTag, parseWeighted, record, SCOPES, segmentOf, tagName, text, type Extraction, type Gap, type GenerateText, type Group, type MossRefineInput, type Proposal, type RefineInput, type Refinement, type Scope, type Sheet, type TagDictionary, type TagRow, type Trait, type TranslateOptions, type Translation, type View } from './contracts';
 import {reviewUncertainty} from './uncertainty';
 import { MOSS_RULES, OUTFIT_RULES, cleanMoss, cleanOutfit, helmetOn, parseMoss, uncoveredTags } from './moss';
 
@@ -327,8 +327,17 @@ export class Translator {
     signal.throwIfAborted();
     const stated = text(options.stated ?? '', 'known facts (maximum 300 characters)', 300);
     const notes = text(options.notes ?? '', 'notes (maximum 2,000 characters)', 2000);
+    // A character the image model knows by name (frieren) is drawn from that name: no face is picked for them, and
+    // the sheet leans on the name and series tags instead of rebuilding the look. Only checked when the story's text
+    // is given, because the series has to show up in it.
+    let known: KnownCharacter | null = null;
+    if (options.context?.trim() && this.dictionary.known) {
+      options.progress?.('Checking whether the image model knows this character by name…');
+      try { known = await this.dictionary.known([nameFrom(source), ...(options.names ?? [])].filter(Boolean), `${options.context}\n${source}`, signal); }
+      catch { signal.throwIfAborted(); }
+    }
     // Faces are picked once: a description that already carries LumiCast's picks is not given new ones.
-    const pick = options.pick === true && !/\badded by lumicast:/i.test(source);
+    const pick = options.pick === true && !known && !/\badded by lumicast:/i.test(source);
     const others = pick ? (options.others ?? []).slice(0, 6).map(o => ({name:String(o.name).slice(0, 80), description:String(o.description).slice(0, 400)})) : [];
     options.progress?.('Step 1 of 3: the model is reading the description…');
     const raw = await timed(EXTRACT, JSON.stringify({...(stated ? {stated} : {}), ...(notes ? {notes} : {}), ...(pick ? {pick:true, ...(others.length ? {others} : {})} : {}), description:source}));
@@ -509,14 +518,15 @@ export class Translator {
     const COUNT = /^(?:1girl|1boy|1other)$/;
     const written = (rows: TagRow[]) => rows.map(t => formatWeighted(t, true)).join(', ');
     const saved = views.outfit.tags;
-    const appearanceTags = written(saved.filter(t => ['body','hair','face'].includes(groupOf(t) ?? '')));
+    // For a known character the name tag carries the face, hair and body; only the user's own notes stay beside it.
+    const appearanceTags = written(saved.filter(t => ['body','hair','face'].includes(groupOf(t) ?? '') && (!known || t.source === 'Notes')));
     const outfitTags = written(saved.filter(t => groupOf(t) === 'outfit'));
     const anatomyTags = written(views.scene.tags.filter(t => groupOf(t) === 'anatomy'));
     const sheet: Sheet = {
       countTag: saved.find(t => COUNT.test(t.name))?.name ?? '',
       subject: optional(() => text(sheetIn.subject, 'subject phrase', 60), '').replace(/[,;.\n]+/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase(),
-      always: [written(saved.filter(t => groupOf(t) === 'subject' && !COUNT.test(t.name))), ...extras(['subject'], [], '')].filter(Boolean).join(', '),
-      appearance: [appearanceTags, ...extras(['body','hair','face'], sheetIn.character, appearanceTags, true)].filter(Boolean).join(', '),
+      always: [...(known ? [known.tag, known.series].map(t => t.replace(/_/g, ' ')) : []), written(saved.filter(t => groupOf(t) === 'subject' && !COUNT.test(t.name))), ...extras(['subject'], [], '')].filter(Boolean).join(', '),
+      appearance: [appearanceTags, ...(known ? [] : extras(['body','hair','face'], sheetIn.character, appearanceTags, true))].filter(Boolean).join(', '),
       outfit: [outfitTags, ...extras(['outfit'], sheetIn.outfit, outfitTags)].filter(Boolean).join(', '),
       anatomy: [anatomyTags, ...extras(['anatomy'], sheetIn.anatomy, anatomyTags)].filter(Boolean).join(', '),
       moss: '',
@@ -551,7 +561,8 @@ export class Translator {
       const what = optional(() => text(v.what, 'trait', 60), ''); const note = optional(() => text(v.why, 'reason', 200), '');
       if (trait && what && note && !gaps.some(g => g.what === what)) gaps.push({kind:'vague', what, note});
     }
-    return { ...views[scope], issues, model, views, sheet, gaps, timing:{model:modelMs, lookups:lookupMs, total:Date.now() - started}, added };
+    if (known) for (const v of Object.values(views)) v.notices.unshift(`NovelAI knows this character as ${known.tag.replace(/_/g, ' ')} from ${known.series.replace(/_/g, ' ')}, so the name and series tags are in Always and the face, hair and body are left to them. If this is someone else who shares the name, delete those two tags and translate again without the story open.`);
+    return { ...views[scope], issues, model, views, sheet, gaps:known ? [] : gaps, timing:{model:modelMs, lookups:lookupMs, total:Date.now() - started}, added, ...(known ? {known} : {}) };
   }
 
   /** Propose changes to a prompt from what the user saw in a generated image. Nothing is applied here. */

@@ -1,4 +1,4 @@
-import { isCupSizeTag, record, tagName, type TagDictionary, type VerifiedTag } from './contracts';
+import { isCupSizeTag, record, tagName, type TagDictionary, type VerifiedTag, type KnownCharacter } from './contracts';
 
 export interface HttpResponse { status: number; body: string }
 export type HttpGet = (url: string) => Promise<HttpResponse>;
@@ -89,6 +89,38 @@ export class BooruDictionary implements TagDictionary {
     return task;
   }
   private dan(path: string, query: Record<string,string>, signal: AbortSignal) { return this.request(`${DAN}/${path}.json`, {limit:'20',...query}, signal); }
+  /**
+   * A character Danbooru knows by this name (fern, or fern_(sousou_no_frieren)), accepted only when its series
+   * shows up in the story's own text, so an original character who shares a name is never swapped for someone
+   * else. The series comes from the tag's own qualifier or from Danbooru's implications (frieren implies
+   * sousou_no_frieren), and must be a copyright tag. Danbooru only: anything unsure is no match.
+   */
+  async known(names: string[], context: string, signal: AbortSignal): Promise<KnownCharacter | null> {
+    const words = new Set(context.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').split(/[^a-z0-9]+/).filter(Boolean));
+    const STOP = new Set(['series','the','and','game','anime','manga','novel','movie','film','world','story','tale','tales','book','show','season']);
+    const shows = (series: string) => series.split(/[^a-z0-9]+/).filter(w => w.length >= 4 && !STOP.has(w)).some(w => words.has(w));
+    const tried = new Set<string>();
+    for (const raw of names) {
+      const base = raw.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').trim().replace(/\s+/g, '_').replace(/[^a-z0-9_'.-]/g, '');
+      if (base.length < 3 || tried.has(base)) continue;
+      tried.add(base);
+      const rows = (await this.dan('tags', {'search[name_matches]':`${base}*`, 'search[category]':'4', 'search[order]':'count', limit:'20'}, signal) as unknown[] ?? []).map(record);
+      const found = (Array.isArray(rows) ? rows : [])
+        .filter(r => Number(r.category) === 4 && r.is_deprecated !== true && Number(r.post_count) >= 50 && (r.name === base || String(r.name).startsWith(`${base}_(`)))
+        .sort((a, b) => Number(b.post_count) - Number(a.post_count));
+      for (const row of found.slice(0, 3)) {
+        const tag = String(row.name);
+        const qualifier = /_\((.+)\)$/.exec(tag)?.[1];
+        const implied = (await this.dan('tag_implications', {'search[antecedent_name]':tag, 'search[status]':'active'}, signal) as unknown[] ?? []);
+        const candidates = [...new Set([qualifier, ...(Array.isArray(implied) ? implied : []).map(v => String(record(v).consequent_name ?? ''))].filter((v): v is string => !!v))];
+        for (const series of candidates.filter(shows)) {
+          const check = (await this.dan('tags', {'search[name]':series}, signal) as unknown[] ?? []);
+          if ((Array.isArray(check) ? check : []).map(record).some(r => r.name === series && Number(r.category) === 3)) return {tag, series};
+        }
+      }
+    }
+    return null;
+  }
   private gel(name: string, signal: AbortSignal) {
     return this.request(GEL, {page:'dapi',s:'tag',q:'index',json:'1',limit:'20',name}, signal);
   }

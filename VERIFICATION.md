@@ -320,3 +320,9 @@ Translations became slow once Gelbooru credentials started working: every tag al
 
 - Tested (fake host): cards listed newest first after Not set; Not set sends no story; picking a card and role sends {cardId, cardName, role} on sheet.latest; reading the open chat's [ooc] reply selects that chat's card; loading a character from Lumi Studio resets both to Not set.
 - Not tested live. Lumi Studio 1.46.0 reads the story on updates (tweak.result); its Fill from LumiCast path (sheet.latest) needs to read shared.story too.
+
+## v0.25.0: known characters by name
+
+- Tested (unit, fake Danbooru): frieren found by name with its series from an active implication; fern_(sousou_no_frieren) found with its series from the qualifier; an original Fern in another story is not matched; names under three letters are not looked up; the series must be a copyright tag.
+- Tested (unit): a known character gets the name and series tags first in Always, an empty appearance apart from notes tags, no face picks and no gaps; without story text nothing is looked up.
+- Not tested live: Danbooru is not reachable from the build machine, so the tag search with name_matches and category, and tag_implications, are written to Danbooru's documented API but unchecked against real answers.

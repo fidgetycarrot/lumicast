@@ -35,7 +35,7 @@ export function setupBackend(api: SpindleAPI, options: { waitScale?: number } = 
     await s.load;
   };
   const dictionaryFor=(s:UserState)=>s.dictionary ??= new BooruDictionary(async url=> {
-    const response=record(await api.cors(url,{method:'GET',headers:{Accept:'application/json','User-Agent':'LumiCast/0.24.0 (tag metadata client)'}}));
+    const response=record(await api.cors(url,{method:'GET',headers:{Accept:'application/json','User-Agent':'LumiCast/0.25.0 (tag metadata client)'}}));
     if(typeof response.status!=='number'||typeof response.body!=='string')throw new Error('Invalid proxy response.');
     return {status:response.status,body:response.body};
   },{user:s.settings!.gelUser,key:s.settings!.gelKey});
@@ -289,7 +289,7 @@ export function setupBackend(api: SpindleAPI, options: { waitScale?: number } = 
         const entered=gelCredentials(text(v.gelUser ?? '','Gelbooru user',300),v.gelKey ? text(v.gelKey,'Gelbooru key',300) : '');
         const credentials={user:entered.user||settings.gelUser,key:entered.key||settings.gelKey};
         const outcome=await testGelbooru(async url=> {
-          const response=record(await api.cors(url,{method:'GET',headers:{Accept:'application/json','User-Agent':'LumiCast/0.24.0 (tag metadata client)'}}));
+          const response=record(await api.cors(url,{method:'GET',headers:{Accept:'application/json','User-Agent':'LumiCast/0.25.0 (tag metadata client)'}}));
           return {status:Number(response.status),body:typeof response.body==='string'?response.body:''};
         },credentials);
         const unsaved=credentials.user!==settings.gelUser||credentials.key!==settings.gelKey;
@@ -481,7 +481,15 @@ export function setupBackend(api: SpindleAPI, options: { waitScale?: number } = 
           const self=fold(nameFrom(description)||description.split('\n')[0]);
           if (chat) others=(await castLore(chat)).filter(o=>!self.includes(fold(o.name))).slice(0,6);
         } catch {/* no story open: picks just cannot compare */}
-        const result=await translator.translate(description,controller.signal,label,{scope,stated:text(input.stated ?? '','known facts',300),notes:settings.notes,progress,pick:input.pick===true,others});
+        // The story's own text, so a character the image model knows (frieren) is recognised only in their own
+        // story: the open chat's card and the card picked under Story.
+        const context:string[]=[text(input.context ?? '','story',300)];
+        try {
+          const chat=api.permissions.has('chats' as never)?await api.chats.getActive(userId):null;
+          const card=chat?.character_id&&api.permissions.has('characters' as never)?await api.characters.get(chat.character_id,userId):null;
+          if (card) context.push(card.name,`${card.scenario ?? ''}\n${card.description ?? ''}`.slice(0,3000));
+        } catch {/* no story open */}
+        const result=await translator.translate(description,controller.signal,label,{scope,stated:text(input.stated ?? '','known facts',300),notes:settings.notes,progress,pick:input.pick===true,others,context:context.filter(Boolean).join('\n')});
         // result.notices is the selected view's own array, so add service notices once per distinct array.
         for(const list of new Set([result.notices,...Object.values(result.views).map(v=>v.notices)]))list.push(...[...dictionary().notices].filter(n=>!list.includes(n)));
         return result;
@@ -498,7 +506,7 @@ export function setupBackend(api: SpindleAPI, options: { waitScale?: number } = 
    * back at once; the translations run in the background, one at a time, and each finished sheet goes straight
    * into Lumi Studio (lumidraw_studio.lumicast.add), new or updated by name. Progress is shared at paige.status.
    */
-  type PaigeLook={name:string;aliases:string[];kind:'character'|'persona';description:string;story?:Story};
+  type PaigeLook={name:string;aliases:string[];kind:'character'|'persona';description:string;story?:Story;card?:string};
 /** names: everyone in the batch, in order. stage: what LumiCast is doing for current right now. updatedAt: last sign of life, so Paige can tell working from stuck. */
   type PaigeStatus={sessionId:string;done:number;total:number;running:boolean;current?:string;stage?:string;names?:string[];startedAt?:number;updatedAt?:number;error?:string;finished:{name:string;ok:boolean;message:string}[]};
   const pool=(api as unknown as {rpcPool?:{sync?:(e:string,v:unknown,p?:{requires?:string[]})=>string;read?:(e:string)=>Promise<unknown>;handle?:(e:string,h:(ctx:{requesterExtensionId:string})=>unknown,p?:{requires?:string[]})=>string}}).rpcPool;
@@ -525,7 +533,7 @@ export function setupBackend(api: SpindleAPI, options: { waitScale?: number } = 
       name:String(c.name).trim().slice(0,80),aliases:(Array.isArray(c.aliases)?c.aliases:[]).filter((a):a is string=>typeof a==='string').map(a=>a.trim().slice(0,60)).filter(Boolean).slice(0,8),
       kind:c.kind==='persona'?'persona':'character',description:String(c.description).slice(0,12_000),
       // Each look's own story, else the batch's (Paige sends both; a look's role only rides on its own).
-      ...((s=>s?{story:s}:{})(storyFrom(c.story) ?? storyFrom(shared.story)))}));
+      ...((s=>s?{story:s}:{})(storyFrom(c.story) ?? storyFrom(shared.story))),...(typeof shared.card==='string'&&shared.card.trim()?{card:shared.card.trim().slice(0,200)}:{})}));
     if (!looks.length) return {ok:false,message:'None of the looks Paige sent had a name and a description.'};
     if (paigeBusy||paigeQueue.length) return {ok:false,message:'LumiCast is still working on the last batch from Paige. Wait for it, then press Send looks again.'};
     paigeQueue.push({looks,userId,sessionId});
@@ -560,7 +568,9 @@ export function setupBackend(api: SpindleAPI, options: { waitScale?: number } = 
             try {
               let calls=0;
               const translator=new Translator(callerFor(connection,()=>++calls===1?'trait extraction':'tag review and caption',settings,userId),dictionaryFor(s));
-              result=await translator.translate(look.description,one.signal,`${connection.provider} / ${connection.model}`,{scope:'outfit',notes:settings.notes,progress:stage=>{status.stage=stage;paigeStatus(status);}});
+              result=await translator.translate(look.description,one.signal,`${connection.provider} / ${connection.model}`,{scope:'outfit',notes:settings.notes,progress:stage=>{status.stage=stage;paigeStatus(status);},
+                // Paige's card name and story are the story's text: a known character is recognised by them.
+                context:[look.card ?? '',look.story?.cardName ?? ''].filter(Boolean).join('\n'),names:[look.name,...look.aliases]});
             } catch (error) {
               const wait=[20,60][attempt];
               if (!(error instanceof ModelRequestError&&/RATE_LIMIT/.test(error.message))||wait===undefined||one.signal.aborted) throw error;

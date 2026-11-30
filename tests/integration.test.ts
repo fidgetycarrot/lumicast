@@ -327,7 +327,7 @@ test('model thinking is light unless chosen otherwise, and each step is reported
   dom();const h=harness();cleanups.push(h.stop);const rpc=createRpc(h.ctx);cleanups.push(()=>rpc.destroy());
   const stages:string[]=[];
   await rpc.request('translate',{description:'Short red hair.',connectionId:'c1'},s=>stages.push(s));
-  expect(stages).toEqual(['Step 1 of 3: the model is reading the description…','Step 2 of 3: checking 1 tag on Danbooru…','Step 3 of 3: the model is checking the tags and writing the caption…']);
+  expect(stages).toEqual(['Checking whether the image model knows this character by name…','Step 1 of 3: the model is reading the description…','Step 2 of 3: checking 1 tag on Danbooru…','Step 3 of 3: the model is checking the tags and writing the caption…']);
   const reasoning=()=>h.calls.filter(v=>(v as unknown[])[0]==='generation').map(v=>((v as unknown[])[1] as {reasoning?:unknown}).reasoning).at(-1);
   expect(reasoning()).toEqual({source:'custom',apiReasoning:true,effort:'low'});
   expect((await rpc.request<Snapshot>('snapshot')).settings.thinking).toBe('light');
