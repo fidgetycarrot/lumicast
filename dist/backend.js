@@ -2362,7 +2362,7 @@ function setupBackend(api, options = {}) {
             for (let offset = 0;offset < 2000 && !cut; offset += 200) {
               const page = await api.world_books.entries.list(id, { limit: 200, offset, userId });
               for (const e of page.data) {
-                if (e.disabled || !e.content?.trim())
+                if (e.disabled && !(e.content ?? "").startsWith("[Looks for pictures]") || !e.content?.trim())
                   continue;
                 const item = { keys: (e.key ?? []).slice(0, 6), text: own(e.content).slice(0, 6000) };
                 const size = JSON.stringify(item).length;
